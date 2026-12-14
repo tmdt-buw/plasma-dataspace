@@ -21,9 +21,9 @@ import org.springframework.web.server.ResponseStatusException;
 
 import jakarta.annotation.PostConstruct;
 import java.io.File;
-import java.io.FileOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -81,11 +81,6 @@ public class DataStorageHandler {
             }
         }
 
-        // Check how many files are already existing to increase version
-        int numberOfFiles = folder.list() == null ? 0 : Objects.requireNonNull(folder.list()).length;
-
-        Path newFilePath = Paths.get(storageDirectoryString, dataId, dateString + "_upload_" + (numberOfFiles + 1) + ".json"); // nur json speichern -> volume
-
         String fileEnding = StringUtils.substringAfterLast(file.getOriginalFilename(), ".");
         String result = "";
 
@@ -98,13 +93,13 @@ public class DataStorageHandler {
                 // Convert ESRI to JSON
                 byte[] bytes = file.getBytes();
                 // Create temp file
-                Path newFilePathTemp = Paths.get(storageDirectoryString, dataId, dateString + "_upload_" + (numberOfFiles + 1) + "_temp"); //
-                Files.write(newFilePathTemp, bytes);
-                // extract contents from temp file
-                String geoJSON = ESRIConverter.convertToGeoJSON(newFilePathTemp);
-                result = GeoJSONConverter.convert(geoJSON);
-                Files.deleteIfExists(newFilePathTemp);
-
+                Path archive = Files.createTempFile("plasma-source-", ".zip");
+                try {
+                    Files.write(archive, bytes);
+                    result = GeoJSONConverter.convert(ESRIConverter.convertToGeoJSON(archive));
+                } finally {
+                    Files.deleteIfExists(archive);
+                }
             } else if ("csv".equalsIgnoreCase(fileEnding)) {
                 // Convert CSV to JSON
                 result = CSVConverter.convert(content, 1);
@@ -118,21 +113,12 @@ public class DataStorageHandler {
             );
         }
 
-        try {
-            FileOutputStream outputStream = new FileOutputStream(newFilePath.toFile());
-            byte[] strToBytes = result.getBytes(StandardCharsets.UTF_8);
-            outputStream.write(strToBytes);
-            outputStream.close();
-        } catch (IOException e) {
-            throw new ResponseStatusException(
-                    HttpStatus.INTERNAL_SERVER_ERROR,
-                    "Could not store file"
-            );
-        }
-
         List<String> jsonSampleList = new ArrayList<>();
         try {
             JsonNode obj = objectMapper.readTree(result);
+            if (obj == null || obj.isMissingNode()) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Empty or unsupported data file");
+            }
             if (obj.isArray()) {
                 int counter = 0;
 
@@ -147,16 +133,41 @@ public class DataStorageHandler {
                 jsonSampleList.add(obj.toString());
             }
         } catch (JsonProcessingException e) {
-            if (!newFilePath.toFile().delete()) {
-                log.error("Could not properly delete file");
-            }
             throw new ResponseStatusException(
                     HttpStatus.INTERNAL_SERVER_ERROR,
                     "Formatting error in JSON file"
             );
         }
 
-        return new SampleDTO(dataId, newFilePath.getFileName().toString(), jsonSampleList);
+        try {
+            Path stored = publishVersion(folder.toPath(), dateString, result);
+            return new SampleDTO(dataId, stored.getFileName().toString(), jsonSampleList);
+        } catch (IOException e) {
+            throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Could not store file", e);
+        }
+    }
+
+    private Path publishVersion(Path folder, String date, String json) throws IOException {
+        // Stage on the storage filesystem, outside the dataset's public listing.
+        Path pending = Files.createTempFile(Paths.get(storageDirectoryString), ".pending-", ".json");
+        try {
+            Files.write(pending, json.getBytes(StandardCharsets.UTF_8));
+            long sequence;
+            try (java.util.stream.Stream<Path> files = Files.list(folder)) {
+                sequence = files.count() + 1;
+            }
+            while (true) {
+                Path target = folder.resolve(date + "_upload_" + sequence + ".json");
+                try {
+                    // Atomic publication of complete bytes; existing files are never replaced.
+                    return Files.createLink(target, pending);
+                } catch (FileAlreadyExistsException collision) {
+                    sequence++;
+                }
+            }
+        } finally {
+            Files.deleteIfExists(pending);
+        }
     }
 
     /**

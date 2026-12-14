@@ -13,6 +13,12 @@ import java.nio.charset.StandardCharsets;
 public class CSVConverterTest {
 
     @Test
+    public void preservesEveryDuplicateColumnAndLiteralSuffix() throws ConversionException {
+        String encoded = CSVConverter.convert("Wert,Wert,Wert_2,Wert\n3,7,9,11\n", 1);
+        assertEquals("[{\"Wert\":\"3\",\"Wert_3\":\"7\",\"Wert_2\":\"9\",\"Wert_4\":\"11\"}]", encoded);
+    }
+
+    @Test
     public void testConvertCommaSeperated() throws IOException, ConversionException {
         String prefix = "csv/singleHeader/";
         InputStream is = CSVConverter.class.getClassLoader().getResourceAsStream(prefix + "test.csv");

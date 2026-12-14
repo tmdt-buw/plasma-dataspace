@@ -9,6 +9,10 @@ import org.slf4j.LoggerFactory;
 
 import java.io.Serializable;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Map;
+import java.util.Set;
 import java.util.List;
 import java.util.stream.Collectors;
 
@@ -113,6 +117,20 @@ public class TabularProcessor implements Serializable {
             for (int i = 0; i < columnAmount; i++) {
                 possibleKeys.add(Integer.toString(i));
             }
+        }
+        // Keep real header names (including names such as "value_2") intact.
+        Set<String> reserved = new HashSet<>(possibleKeys);
+        Map<String, Integer> occurrences = new HashMap<>();
+        for (int i = 0; i < possibleKeys.size(); i++) {
+            String name = possibleKeys.get(i);
+            int suffix = occurrences.getOrDefault(name, 0) + 1;
+            if (suffix > 1) {
+                while (!reserved.add(name + "_" + suffix)) {
+                    suffix++;
+                }
+                possibleKeys.set(i, name + "_" + suffix);
+            }
+            occurrences.put(name, suffix);
         }
         return possibleKeys;
     }

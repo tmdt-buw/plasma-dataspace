@@ -28,6 +28,31 @@ class DataStorageHandlerTest {
         storageHandler.initStorage();
     }
 
+    @Test
+    void concurrentUploadsRetainTheirOwnBytes() throws Exception {
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(8);
+        var start = new java.util.concurrent.CountDownLatch(1);
+        var futures = new java.util.ArrayList<java.util.concurrent.Future<SampleDTO>>();
+        try {
+            for (int i = 0; i < 32; i++) {
+                byte[] json = ("[" + i + "]").getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                futures.add(pool.submit(() -> {
+                    start.await();
+                    return storageHandler.storeFile("same-model",
+                            new MockMultipartFile("input", "input.json", "application/json", json));
+                }));
+            }
+            start.countDown();
+            for (int i = 0; i < futures.size(); i++) {
+                SampleDTO result = futures.get(i).get(15, java.util.concurrent.TimeUnit.SECONDS);
+                assertEquals("[" + i + "]", Files.readString(directory.resolve("same-model").resolve(result.getFilename())));
+            }
+            assertEquals(32, storageHandler.listFiles("same-model").size());
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
     private MockMultipartFile flightFile() throws IOException {
         try (InputStream input = getClass().getResourceAsStream("/flight.json")) {
             assertNotNull(input);
