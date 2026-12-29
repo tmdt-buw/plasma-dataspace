@@ -59,7 +59,7 @@
             </button>
             <button nz-button nzShape="circle" nz-tooltip="Delete this modeling"
                     nz-popconfirm
-                    nzPopconfirmTitle="Are you sure to delete this model?"
+                    [nzPopconfirmTitle]="deleteWarning(model)"
                     (nzOnConfirm)="deleteModeling(model)"
                     nzPopconfirmPlacement="topLeft">
               <i nz-icon nzType="delete"></i>

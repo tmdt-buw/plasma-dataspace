@@ -29,6 +29,16 @@ class DataStorageHandlerTest {
     }
 
     @Test
+    void cancelledPreviewDoesNotLeaveAFileOrDirectory() {
+        var file = new MockMultipartFile("file", "source.json", "application/json", "[1,2]".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        assertEquals(List.of("1", "2"), storageHandler.previewFile("pending", file).getSamples());
+        assertFalse(Files.exists(directory.resolve("pending")));
+        storageHandler.storeFile("pending", file);
+        storageHandler.previewFile("pending", file);
+        assertEquals(1, storageHandler.listFiles("pending").size());
+    }
+
+    @Test
     void concurrentUploadsRetainTheirOwnBytes() throws Exception {
         var pool = java.util.concurrent.Executors.newFixedThreadPool(8);
         var start = new java.util.concurrent.CountDownLatch(1);
@@ -51,6 +61,24 @@ class DataStorageHandlerTest {
         } finally {
             pool.shutdownNow();
         }
+    }
+
+    @Test
+    void clientDataIdsCannotLeaveTheStorageDirectory() {
+        var file = new MockMultipartFile("file", "source.json", "application/json", "[1]".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        for (String dataId : List.of("../outside", "..", ".", "a/../../x", "/tmp/x", "a\\b", ".pending-x", "", "x".repeat(129))) {
+            var stored = assertThrows(org.springframework.web.server.ResponseStatusException.class,
+                    () -> storageHandler.storeFile(dataId, file), dataId);
+            assertEquals(org.springframework.http.HttpStatus.BAD_REQUEST, stored.getStatusCode(), dataId);
+            assertThrows(org.springframework.web.server.ResponseStatusException.class,
+                    () -> storageHandler.listFiles(dataId), dataId);
+            assertThrows(org.springframework.web.server.ResponseStatusException.class,
+                    () -> storageHandler.previewFile(dataId, file), dataId);
+        }
+        assertFalse(Files.exists(directory.getParent().resolve("outside")));
+        String uuid = java.util.UUID.randomUUID().toString();
+        storageHandler.storeFile(uuid, file);
+        assertEquals(1, storageHandler.listFiles(uuid).size());
     }
 
     private MockMultipartFile flightFile() throws IOException {

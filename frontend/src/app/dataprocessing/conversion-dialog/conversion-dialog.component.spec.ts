@@ -1,7 +1,7 @@
 import { CommonModule } from '@angular/common';
 import { NO_ERRORS_SCHEMA } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { of, throwError } from 'rxjs';
+import { of, Subject, throwError } from 'rxjs';
 import { ModelingControllerService } from '@tmdt/smui';
 import { NzNotificationService } from 'ng-zorro-antd/notification';
 import { DataProcessingControllerService } from '../api/generated';
@@ -44,6 +44,28 @@ describe('Conversion dialog', () => {
     const button = fixture.nativeElement.querySelector('button'); expect(button.disabled).toBeFalse(); button.click();
     expect(processing.convertFile).toHaveBeenCalledWith('data', { id: 'model' } as any, 'measurements.csv');
     expect(download).toHaveBeenCalledWith('measurements.ttl', '<urn:s> <urn:p> "value" .');
+  });
+  it('pins the source and model while both requests are in flight', () => {
+    const model = new Subject<any>();
+    const conversion = new Subject<string>();
+    modeling.getCombinedModel.and.returnValue(model as any);
+    processing.convertFile.and.returnValue(conversion as any);
+    const download = spyOn(Util, 'download');
+    const dialog = render().componentInstance;
+    dialog.selectFile('history.json');
+    dialog.triggerConversion();
+    dialog.selectFile('measurements.csv');
+    dialog.triggerConversion();
+    expect(modeling.getCombinedModel).toHaveBeenCalledTimes(1);
+    expect(dialog.selectedFile).toBe('history.json');
+    dialog.model = { id: 'other', dataId: 'other' } as any;
+    model.next({id: 'model'});
+    expect(processing.convertFile).toHaveBeenCalledWith('data', {id: 'model'} as any, 'history.json');
+    dialog.selectedFile = 'measurements.csv';
+    conversion.next('first file');
+    conversion.complete();
+    expect(download).toHaveBeenCalledWith('history.ttl', 'first file');
+    expect(dialog.converting).toBeFalse();
   });
   it('reports non-JSON conversion errors without throwing a second error', async () => {
     processing.convertFile.and.returnValue(throwError({ message: 'HTTP 502', error: new Blob(['Service unavailable']) }));

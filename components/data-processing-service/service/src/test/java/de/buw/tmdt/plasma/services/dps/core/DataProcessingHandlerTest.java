@@ -39,6 +39,27 @@ class DataProcessingHandlerTest {
         assertEquals(id, model.getSemanticModel().getId());
         assertArrayEquals(bytes, java.nio.file.Files.readAllBytes(storage.listFiles(sample.getDataId()).get(0).toPath()));
     }
+    @Test void independentExportsOfOneModelDoNotMergeFlights() throws Exception {
+        var model = new AdvancedCombinedModelGenerator().getFlightModel();
+        model.getSemanticModel().setId("reused-model-id");
+        var combined = ModelFactory.createDefaultModel();
+        var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+        try (var input = getClass().getResourceAsStream("/flight.json")) {
+            var flights = mapper.readTree(input);
+            for (String code : java.util.List.of("AA", "BB", "CC")) {
+                var ordered = "CC".equals(code) ? mapper.createArrayNode().add(flights.get(1)).add(flights.get(0)) : flights;
+                String json = ordered.toString().replace("AL0025", code + "0025");
+                var sample = storage.storeFile(null, new MockMultipartFile("file", "flight.json", "application/json",
+                        json.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+                combined.read(new StringReader(handler.processFile(model, sample.getDataId(), null)), null, "TURTLE");
+            }
+        }
+        var subjects = combined.listSubjectsWithProperty(RDF.type, combined.createResource(AdvancedCombinedModelGenerator.namespace + "flight")).toList();
+        assertEquals(6, subjects.size());
+        var identifier = combined.createProperty(AdvancedCombinedModelGenerator.namespace + "identifier");
+        for (var subject : subjects) assertEquals(1, subject.listProperties(identifier).toList().size());
+    }
+
     @Test void unknownDataIsReportedAsNotFound() {
         var error = assertThrows(ResponseStatusException.class, () -> handler.processFile(new AdvancedCombinedModelGenerator().getFlightModel(), "missing", null));
         assertEquals(HttpStatus.NOT_FOUND, error.getStatusCode());

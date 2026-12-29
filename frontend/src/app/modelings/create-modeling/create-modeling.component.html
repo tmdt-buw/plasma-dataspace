@@ -29,14 +29,16 @@
       nzType="drag"
       [nzMultiple]="false"
       [nzCustomRequest]="uploadFile"
+      [nzDisabled]="submitting"
+      [nzRemove]="removeFile"
       [(nzFileList)]="files"
     >
       <p class="ant-upload-drag-icon">
       <i nz-icon nzType="inbox"></i>
     </p>
-      <p class="ant-upload-text">Click or drag file to this area to upload</p>
+      <p class="ant-upload-text">Click or drag a file here to preview samples</p>
       <p class="ant-upload-hint">
-        Only files with format csv, json, geojson and esri (zip) are supported
+        CSV, JSON, GeoJSON and ESRI (ZIP). Source files are saved when you start modeling.
       </p>
     </nz-upload>
   </div>

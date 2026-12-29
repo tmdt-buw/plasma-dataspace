@@ -21,7 +21,8 @@ import static de.buw.tmdt.plasma.datamodel.syntaxmodel.SyntaxNode.ROOT_PATH_TOKE
 /** Converts mapped values and their array contexts without interpreting field names as JSONPath. */
 public class RDFConverter {
     private final PrefixMapping prefixes;
-    // Keep identifiers distinct when the caller merges several converted records.
+    // A model describes structure, not entity identity. Scope generated IRIs to this export.
+    private final String exportId = UUID.randomUUID().toString();
     private long counter;
 
     public RDFConverter(PrefixMapping prefixes) {
@@ -88,8 +89,7 @@ public class RDFConverter {
             }
         }
 
-        String id = semantic.getId() == null ? UUID.randomUUID().toString() : semantic.getId();
-        String baseUri = prefixes.getNsPrefixURI("plsm") + id.substring(0, Math.min(13, id.length())) + "-";
+        String baseUri = prefixes.getNsPrefixURI("plsm") + exportId + "-";
         Map<String, List<Occurrence>> occurrences = new HashMap<>();
         for (SemanticNode node : semantic.getNodes()) {
             List<Map<List<String>, Integer>> bindings = new ArrayList<>();

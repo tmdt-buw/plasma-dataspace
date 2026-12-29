@@ -5,8 +5,11 @@ import { v4 as uuidv4 } from 'uuid';
 import { NzNotificationService } from 'ng-zorro-antd/notification';
 import { Router} from '@angular/router';
 import { appRoutesNames } from '../../app.routes.names';
-import { DataProcessingControllerService } from '../../dataprocessing/api/generated';
-import { Subscription } from 'rxjs';
+import { DataProcessingControllerService, SampleDTO } from '../../dataprocessing/api/generated';
+import { from, Subscription } from 'rxjs';
+import { concatMap, finalize, map, switchMap, toArray } from 'rxjs/operators';
+import { HttpClient } from '@angular/common/http';
+import { NzUploadFile } from 'ng-zorro-antd/upload';
 import { SchemaAnalysisComponent } from '../../schema-analysis/schema-analysis/schema-analysis.component';
 
 @Component({
@@ -28,7 +31,10 @@ export class CreateModelingComponent {
   sampleData = '';
   sampleCounter = 0;
 
-  files: File[] = [];
+  files: NzUploadFile[] = [];
+  submitting = false;
+  private previews = 0;
+  private sources = new Map<string, File>();
 
   // form
   form = new FormGroup({
@@ -45,7 +51,8 @@ export class CreateModelingComponent {
               private processingService: DataProcessingControllerService,
               private schemaAnalysisController: SchemaAnalysisControllerService,
               private notification: NzNotificationService,
-              private router: Router) {
+              private router: Router,
+              private http: HttpClient) {
     this.dataId = uuidv4();
     this.modelId = this.dataId;
     this.processingService.isAvailable().subscribe(() => this.dpsAvailable = true, () => console.log('DPS not available'));
@@ -53,27 +60,49 @@ export class CreateModelingComponent {
 
 
   onSubmit(): void {
+    if (!this.isValid()) return;
+    this.submitting = true;
+    const sources = [...this.sources.values()];
     this.error = null;
     const combinedModel: CombinedModel = {id: this.modelId, syntaxModel: this.syntaxModel};
     this.modelingController.createNewModeling(combinedModel, null, false,
       this.form.get('title').value, this.form.get('description').value, this.dataId)
       .subscribe((res: ModelingInfo) => {
-        if ('id' in res) {
-          this.form.reset();
-          this.router.navigate([`${appRoutesNames.MODELS}/${res.id}`]);
+        if (!res?.id) {
+          this.error = new Error('Modeling service returned no model identifier');
+          this.submitting = false;
+          return;
         }
+        // Persist source versions only after the model referencing them exists.
+        const finish = () => {
+          this.form.reset();
+          this.sources.clear();
+          this.router.navigate([appRoutesNames.MODELS + '/' + res.id]);
+        };
+        from(sources).pipe(
+          concatMap(file => this.processingService.uploadFile(file, this.dataId)),
+          toArray()
+        ).subscribe(finish, () => {
+          this.notification.error('Model created, upload incomplete',
+            'Check the conversion dialog and upload any missing source files there.');
+          finish();
+        });
       }, error => {
-        console.log('create error', error);
+        this.submitting = false;
         this.error = error;
       });
   }
 
-  /**
-   * Returns true if form is valid or dps was used and a schema is available
-   */
   isValid(): boolean {
-    return this.form.valid && !!this.syntaxModel;
+    return !this.submitting && !this.previews && this.form.valid && !!this.syntaxModel;
   }
+
+  removeFile = (file: NzUploadFile): boolean => {
+    if (this.submitting) return false;
+    this.sources.delete(file.uid);
+    this.usingFiles = this.sources.size > 0;
+    return true;
+  };
 
   onSchemaAvailable(schema: SyntaxModel): void {
     this.syntaxModel = schema;
@@ -84,26 +113,28 @@ export class CreateModelingComponent {
   }
 
   uploadFile = (item): Subscription => {
-    return this.processingService.uploadFile(item.file, this.dataId)
-      .subscribe(response => {
-        this.notification.success('File uploaded', 'File has been uploaded');
-        this.usingFiles = true;
-        item.onSuccess();
-        this.schemaAnalysisController.initAnalysis(this.dataId).subscribe(() => {
-          response.samples.forEach(sample => {
-            if (this.sampleCounter < 10) {
-              this.schemaAnalysisComponent.addSample(JSON.parse(sample));
-              // this.schemaAnalysisController.addDataPoint(this.dataId, {data: JSON.stringify(JSON.parse(sample))});
-              this.sampleCounter++;
-            }
-          });
-        }, error => {
-          this.notification.error('Error during schema analysis', error.status + ': ' + error.error.message);
-          item.onError();
-        });
-      }, error => {
-        this.notification.error('Error during file upload', error.status + ': ' + error.error.message);
-        item.onError();
-      });
-  }
+    const file = item.file;
+    const body = new FormData();
+    body.append('file', file);
+    const {basePath, withCredentials} = this.processingService.configuration;
+    this.previews++;
+    return this.http.post<SampleDTO>(basePath + '/api/dps/files/preview', body, {
+      params: {dataId: this.dataId}, withCredentials
+    }).pipe(
+      switchMap(response => this.schemaAnalysisController.initAnalysis(this.dataId).pipe(map(() => response))),
+      finalize(() => this.previews--)
+    ).subscribe(response => {
+      for (const sample of response.samples || []) {
+        if (this.sampleCounter >= 10) break;
+        this.schemaAnalysisComponent.addSample(JSON.parse(sample));
+        this.sampleCounter++;
+      }
+      this.sources.set(file.uid, file);
+      this.usingFiles = true;
+      item.onSuccess(response, file);
+    }, error => {
+      this.notification.error('Could not preview file', error?.error?.message || error.message);
+      item.onError(error);
+    });
+  };
 }

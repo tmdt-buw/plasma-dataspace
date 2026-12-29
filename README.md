@@ -61,6 +61,18 @@ These services are designed and configured for demonstration purposes and can se
 PLASMA is preconfigured to use MariaDB instances for the raw data management.
 Semantic information (the Knowledge Graph) is stored using Apache Jena Fuseki.
 
+### Source files and model deletion
+
+The creation dialog sends samples for schema analysis. DPS previews the uploaded
+file without storing a source version. After SMS confirms model creation the
+browser uploads the selected sources for conversion. Generated RDF resource IRIs
+identify occurrences within one export. Use explicit domain keys when matching
+entities across exports.
+
+Deleting a model retains the associated DPS files because other models can
+share the same data ID. The confirmation dialog identifies that data ID and
+shows other known references. Existing files are never automatically removed.
+
 ### Software and Frameworks
 PLASMA is written in Java, using Java 21 as the baseline version.
 The included web-based frontend is written using Angular 13.

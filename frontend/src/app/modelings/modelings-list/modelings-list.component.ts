@@ -108,6 +108,13 @@ export class ModelingsListComponent implements OnInit {
    * Delete a modeling
    * @param modeling to delete
    */
+  deleteWarning(modeling: ModelingInfo): string {
+    if (!modeling.dataId) return 'Delete this model?';
+    const shared = this.modelings.filter(m => m.id !== modeling.id && m.dataId === modeling.dataId).length;
+    return 'Delete this model? Uploaded files for ' + modeling.dataId + ' will be retained. ' +
+      (shared ? 'Other models referencing these files: ' + shared + '.' : 'An operator can review unreferenced files.');
+  }
+
   deleteModeling(modeling: ModelingInfo): void {
     this.isLoading = true;
     this.error = null;

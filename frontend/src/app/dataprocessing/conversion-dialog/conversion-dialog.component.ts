@@ -3,6 +3,7 @@ import { CombinedModel, ModelingControllerService, ModelingInfo } from '@tmdt/sm
 import { DataProcessingControllerService } from '../api/generated';
 import { NzNotificationService } from 'ng-zorro-antd/notification';
 import { Subscription } from 'rxjs';
+import { finalize } from 'rxjs/operators';
 import { Util } from '../../../../projects/smui/src/lib/modeling/model/common/util';
 
 @Component({
@@ -15,6 +16,7 @@ export class ConversionDialogComponent implements OnInit {
   @Input() model: ModelingInfo;
   fileList: Array<string> = [];
   selectedFile: string;
+  converting = false;
 
   constructor(private processingService: DataProcessingControllerService, private notification: NzNotificationService,
               private modelingService: ModelingControllerService) {
@@ -34,7 +36,7 @@ export class ConversionDialogComponent implements OnInit {
   }
 
   selectFile(fileName: string): void {
-    this.selectedFile = fileName;
+    if (!this.converting) this.selectedFile = fileName;
   }
 
   isSelected(fileName: string): boolean {
@@ -42,11 +44,16 @@ export class ConversionDialogComponent implements OnInit {
   }
 
   triggerConversion(): void {
-    if (!this.selectedFile) return;
-    this.modelingService.getCombinedModel(this.model.id).subscribe(
+    const file = this.selectedFile;
+    if (!file || this.converting) return;
+    const {id, dataId} = this.model;
+    this.converting = true;
+    this.modelingService.getCombinedModel(id).subscribe(
       (cm: CombinedModel) => {
-        this.processingService.convertFile(this.model.dataId, cm, this.selectedFile).subscribe(rdf => {
-            const filename = this.selectedFile.replace(/\.[^.]+$/, '') + '.ttl';
+        this.processingService.convertFile(dataId, cm, file).pipe(
+          finalize(() => this.converting = false)
+        ).subscribe(rdf => {
+            const filename = file.replace(/\.[^.]+$/, '') + '.ttl';
             Util.download(filename, rdf);
           },
           async error => {
@@ -61,7 +68,10 @@ export class ConversionDialogComponent implements OnInit {
 
           });
       },
-      error => this.notification.error('Error during conversion', 'Could not obtain semantic model: ' + error.error.message));
+      error => {
+        this.converting = false;
+        this.notification.error('Error during conversion', 'Could not obtain semantic model: ' + (error?.error?.message || error.message));
+      });
   }
 
   uploadFile = (item): Subscription => {

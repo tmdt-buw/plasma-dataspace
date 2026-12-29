@@ -17,6 +17,9 @@ public interface DataProcessingApi {
     @PostMapping(value = "/files/upload", consumes = MediaType.MULTIPART_FORM_DATA_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
     SampleDTO uploadFile(@Nullable @RequestParam(value = "dataId", required = false) String dataId, @NotNull @RequestParam("file") MultipartFile file);
 
+    @PostMapping(value = "/files/preview", consumes = MediaType.MULTIPART_FORM_DATA_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
+    SampleDTO previewFile(@Nullable @RequestParam(value = "dataId", required = false) String dataId, @NotNull @RequestParam("file") MultipartFile file);
+
     @GetMapping(value = "/files/{dataId}", produces = MediaType.APPLICATION_JSON_VALUE)
     List<String> listFiles(@NotNull @PathVariable("dataId") String dataId);
 

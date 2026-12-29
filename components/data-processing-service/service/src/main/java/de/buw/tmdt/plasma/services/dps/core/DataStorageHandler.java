@@ -30,6 +30,7 @@ import java.nio.file.Paths;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 @Service
@@ -42,6 +43,22 @@ public class DataStorageHandler {
     ObjectMapper objectMapper = new ObjectMapper();
 
     private static final Logger log = LoggerFactory.getLogger(DataStorageHandler.class);
+
+    // A client-supplied ID names exactly one direct child of the storage directory.
+    // No dots or separators: "..", absolute paths and hidden staging files are impossible.
+    private static final Pattern DATA_ID = Pattern.compile("[A-Za-z0-9][A-Za-z0-9_-]{0,127}");
+
+    Path dataFolder(String dataId) {
+        if (dataId == null || !DATA_ID.matcher(dataId).matches()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid dataId");
+        }
+        Path root = Paths.get(storageDirectoryString).toAbsolutePath().normalize();
+        Path folder = root.resolve(dataId).normalize();
+        if (!root.equals(folder.getParent())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid dataId");
+        }
+        return folder;
+    }
 
     @PostConstruct
     public void initStorage() {
@@ -63,23 +80,19 @@ public class DataStorageHandler {
      */
     public SampleDTO storeFile(@Nullable String dataId, @NotNull MultipartFile file) {
 
-        ZonedDateTime currentTime = ZonedDateTime.now();
-        DateTimeFormatter dateTimeFormatter = DateTimeFormatter.ofPattern("yyyyMMdd-HHmm");
-        String dateString = dateTimeFormatter.format(currentTime);
+        return processFile(dataId, file, true);
+    }
 
+    public SampleDTO previewFile(@Nullable String dataId, @NotNull MultipartFile file) {
+        return processFile(dataId, file, false);
+    }
+
+    private SampleDTO processFile(@Nullable String dataId, @NotNull MultipartFile file, boolean persist) {
         // Generate data id if not provided
         if (dataId == null) {
             dataId = UUID.randomUUID().toString();
         }
-
-        File folder = Paths.get(storageDirectoryString, dataId).toFile();
-
-        // Create folder if not existing
-        if (!folder.exists()) {
-            if (!folder.mkdirs()) {
-                log.warn("Could not create directory for id " + dataId);
-            }
-        }
+        Path folderPath = dataFolder(dataId);
 
         String fileEnding = StringUtils.substringAfterLast(file.getOriginalFilename(), ".");
         String result = "";
@@ -139,8 +152,12 @@ public class DataStorageHandler {
             );
         }
 
+        // Preview requests never create a dataset directory or a persistent source file.
+        if (!persist) return new SampleDTO(dataId, "", jsonSampleList);
         try {
-            Path stored = publishVersion(folder.toPath(), dateString, result);
+            Path folder = Files.createDirectories(folderPath);
+            String dateString = DateTimeFormatter.ofPattern("yyyyMMdd-HHmm").format(ZonedDateTime.now());
+            Path stored = publishVersion(folder, dateString, result);
             return new SampleDTO(dataId, stored.getFileName().toString(), jsonSampleList);
         } catch (IOException e) {
             throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Could not store file", e);
@@ -177,7 +194,7 @@ public class DataStorageHandler {
      * @return sorted list of files
      */
     public List<File> listFiles(String dataId) {
-        File folder = Paths.get(storageDirectoryString, dataId).toFile();
+        File folder = dataFolder(dataId).toFile();
         List<File> fileList = new ArrayList<>();
         if (folder.exists()) {
             Collections.addAll(fileList, Objects.requireNonNull(folder.listFiles()));

@@ -36,6 +36,12 @@ public class DataProcessingController implements DataProcessingApi {
 	}
 
 	@Override
+	@Operation(description = "Extracts samples without storing the source file.")
+	public SampleDTO previewFile(@Nullable String dataId, @NotNull MultipartFile file) {
+		return dataStorageHandler.previewFile(dataId, file);
+	}
+
+	@Override
 	@Operation(description = "List all files of a dataId.")
 	public List<String> listFiles(@NotNull String dataId) {
 		return dataStorageHandler.listFiles(dataId).stream().map(File::getName).sorted().collect(Collectors.toList());

@@ -32,7 +32,7 @@
     </nz-upload>
 
     <div fxFlex="0 0 40px" >
-      <button (click)="triggerConversion()" [disabled]="!selectedFile" class="action-button" nz-button
+      <button (click)="triggerConversion()" [disabled]="!selectedFile || converting" [nzLoading]="converting" class="action-button" nz-button
               nzType="primary"><i nz-icon nzType="play-circle"></i>Start conversion
       </button>
     </div>
